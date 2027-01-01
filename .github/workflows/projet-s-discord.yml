@@ -1,0 +1,57 @@
+name: Discord · Projet S
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      preview_only:
+        description: Build the release card without connecting to Discord
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: projet-s-discord-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  announce:
+    if: >-
+      github.repository == 'Nagaraaa/Survie-Releases' && github.event.repository.private == false &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'release' && vars.PROJET_S_DISCORD == 'actif' &&
+        !github.event.release.draft && !github.event.release.prerelease))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Read the approved bot from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/projet-s
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build the current release card without posting
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          node .github/projet-s/bot.mjs preview "$RUNNER_TEMP/projet-s.html"
+          test -s "$RUNNER_TEMP/projet-s.html"
+      - name: Check channel access without posting
+        if: github.event_name == 'workflow_dispatch' && !inputs.preview_only
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_CHANNEL_ID: ${{ secrets.DISCORD_CHANNEL_ID }}
+        run: node .github/projet-s/bot.mjs check
+      - name: Announce the current Windows release
+        if: github.event_name == 'release'
+        env:
+          PROJET_S_DISCORD: ${{ vars.PROJET_S_DISCORD }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_CHANNEL_ID: ${{ secrets.DISCORD_CHANNEL_ID }}
+        run: node .github/projet-s/bot.mjs release
